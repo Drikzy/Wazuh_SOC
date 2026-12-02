@@ -1,17 +1,19 @@
 # Mini SOC Lab — Wazuh (Docker & Hyper-V)
 
-Laboratoire de supervision et de réponse aux incidents basé sur **Wazuh** (SIEM / XDR) déployé sous **Docker**, supervisant une VM **Ubuntu 22.04 LTS** sous **Hyper-V**, avec simulation d'attaque brute-force SSH et remédiation automatique via **Active Response**.
+Laboratoire de supervision et de réponse aux incidents basé sur **Wazuh** (SIEM / XDR) déployé sous **Docker**, supervisant une VM **Ubuntu 22.04 LTS** sous **Hyper-V**.
 
 ## 1. Architecture
 
 | **Wazuh (Manager, Indexer, Dashboard)** | Docker (Hôte Windows) | Centralisation des logs, corrélation, visualisation et réponse active. |
-| **Endpoint cible (`ubuntu-hyperv`)** | VM Ubuntu 22.04 (Hyper-V) | Machine supervisée (`172.31.140.28`) exécutant `wazuh-agent` et `openssh-server`. |
+| **Endpoint cible (`ubuntu-hyperv`)** | VM Ubuntu 22.04 (Hyper-V) | Machine supervisée exécutant `wazuh-agent` et `openssh-server`. |
 | **Attaquant (éphémère)** | Conteneur `kalilinux/kali-rolling` | Simulation de brute-force SSH avec `hydra`. |
+
 
 ## 2. Déploiement rapide
 
 * **Stack Wazuh (Docker) :** génération des certificats TLS puis lancement via `docker compose up -d` (Dashboard sur `https://localhost`).
 * **Endpoint Ubuntu (Hyper-V) :** installation de `openssh-server` et enrôlement de `wazuh-agent` auprès du Manager Docker.
+
 
 ## 3. Scénario 1 : Détection et blocage d'un Brute-Force SSH
 
@@ -46,3 +48,26 @@ Association de `firewall-drop` (`iptables`) à la règle de corrélation brute-f
      "apt-get update && apt-get install -y hydra && hydra -l badguy -P passwords.txt ssh://172.31.140.28"
    ```
 3. **Détection & Remédiation :** remontée de l'alerte `5763` dans **Threat Hunting**, blocage automatique de l'IP pendant `180`s (vérifié dans `/var/ossec/logs/active-responses.log`), puis remise en état de la configuration SSH.
+
+![Alerte SSH Wazuh](Images/Attaque1.png)
+
+
+## 4. Scénario 2 : Surveillance d'intégrité des fichiers (FIM / Syscheck)
+
+* **Référentiel MITRE ATT&CK :** Persistence / Defense Evasion — *File and Directory Permissions / Content Modification* (`T1565` / `T1070`).
+
+### Configuration Agent (`ossec.conf` sur `ubuntu-hyperv`)
+Activation de la surveillance temps réel (`realtime="yes"`) et du suivi des modifications de contenu (`report_changes="yes"`) sur le répertoire critique `/opt/app-prod` :
+
+```xml
+<syscheck>
+  <disabled>no</disabled>
+  <directories realtime="yes" report_changes="yes">/opt/app-prod</directories>
+</syscheck>
+```
+
+### Simulation et validation
+1. **Altération locale (`scripts/run-fim.ps1`) :** injection d'un fichier (`backdoor.sh`), modification de `/opt/app-prod/config.env`, puis suppression du fichier injecté.
+2. **Détection SIEM :** remontée immédiate des alertes dans **File Integrity Monitoring** (`554` ajout, `550` modification avec `syscheck.diff`, `553` suppression).
+
+![Alerte FIM Wazuh](Images/Attaque2.png)
