@@ -1,0 +1,1 @@
+docker run --rm -it kalilinux/kali-rolling bash -c "apt-get update && apt-get install -y nmap && nmap -Pn -sT -T4 --top-ports 100 $IP"

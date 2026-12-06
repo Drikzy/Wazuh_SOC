@@ -71,3 +71,30 @@ Activation de la surveillance temps réel (`realtime="yes"`) et du suivi des mod
 2. **Détection SIEM :** remontée immédiate des alertes dans **File Integrity Monitoring** (`554` ajout, `550` modification avec `syscheck.diff`, `553` suppression).
 
 ![Alerte FIM Wazuh](Images/Attaque2.png)
+
+
+## 5. Scénario 3 : Détection de scan de ports (Nmap & UFW)
+
+- **Référentiel MITRE ATT&CK :** Discovery — *Network Service Discovery* (`T1046`).
+
+### Configuration Pare-feu & Règle (`ubuntu-hyperv` & `local_rules.xml`)
+Activation de la journalisation `UFW` (`/var/log/ufw.log` supervisé via `<localfile>` dans `ossec.conf`) et ajout d'une règle de corrélation personnalisée dans `/var/ossec/etc/rules/local_rules.xml` sur le manager Wazuh :
+
+```xml
+<group name="local,recon,portscan,">
+  <rule id="100100" level="10" frequency="10" timeframe="30">
+    <if_matched_sid>4100</if_matched_sid>
+    <same_source_ip />
+    <description>Scan de ports détecté (Nmap) depuis $(srcip) vers $(dstip)</description>
+    <mitre>
+      <id>T1046</id>
+    </mitre>
+  </rule>
+</group>
+```
+
+### Simulation et validation
+1. **Reconnaissance réseau (`Nmap` via conteneur Kali) :** exécution d'un scan TCP sur les 100 principaux ports de la cible (`172.19.78.228`), générant les entrées `[UFW BLOCK]` dans `/var/log/ufw.log`.
+2. **Détection SIEM :** corrélation de 10 événements pare-feu (`sid: 4100`) en moins de 30 secondes depuis la même IP source (`172.19.64.1`) et déclenchement de l'alerte `100100` (`level: 10`) dans **Security Events**.
+
+![Alerte Scan de ports Wazuh](Images/Attaque3.png)
