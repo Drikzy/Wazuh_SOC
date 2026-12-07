@@ -4,20 +4,22 @@ Laboratoire de supervision et de réponse aux incidents basé sur **Wazuh** (SIE
 
 ## 1. Architecture
 
+| Composant | Hébergement | Rôle |
+| :--- | :--- | :--- |
 | **Wazuh (Manager, Indexer, Dashboard)** | Docker (Hôte Windows) | Centralisation des logs, corrélation, visualisation et réponse active. |
 | **Endpoint cible (`ubuntu-hyperv`)** | VM Ubuntu 22.04 (Hyper-V) | Machine supervisée exécutant `wazuh-agent` et `openssh-server`. |
-| **Attaquant (éphémère)** | Conteneur `kalilinux/kali-rolling` | Simulation de brute-force SSH avec `hydra`. |
+| **Attaquant (éphémère)** | Conteneur `kalilinux/kali-rolling` | Simulation de brute-force SSH (`hydra`) et de reconnaissance réseau (`nmap`). |
 
 
 ## 2. Déploiement rapide
 
-* **Stack Wazuh (Docker) :** génération des certificats TLS puis lancement via `docker compose up -d` (Dashboard sur `https://localhost`).
-* **Endpoint Ubuntu (Hyper-V) :** installation de `openssh-server` et enrôlement de `wazuh-agent` auprès du Manager Docker.
+- **Stack Wazuh (Docker) :** génération des certificats TLS puis lancement via `docker compose up -d` (Dashboard sur `https://localhost`).
+- **Endpoint Ubuntu (Hyper-V) :** installation de `openssh-server` et enrôlement de `wazuh-agent` auprès du Manager Docker.
 
 
 ## 3. Scénario 1 : Détection et blocage d'un Brute-Force SSH
 
-* **Référentiel MITRE ATT&CK :** Credential Access — *Brute Force: Password Guessing* (`T1110.001`).
+- **Référentiel MITRE ATT&CK :** Credential Access — *Brute Force: Password Guessing* (`T1110.001`).
 
 ### Configuration Active Response (`ossec.conf` côté Manager)
 Association de `firewall-drop` (`iptables`) à la règle de corrélation brute-force SSH (`5763`) pour bannir l'IP source pendant `180` secondes :
@@ -54,7 +56,10 @@ Association de `firewall-drop` (`iptables`) à la règle de corrélation brute-f
 
 ## 4. Scénario 2 : Surveillance d'intégrité des fichiers (FIM / Syscheck)
 
-* **Référentiel MITRE ATT&CK :** Persistence / Defense Evasion — *File and Directory Permissions / Content Modification* (`T1565` / `T1070`).
+- **Référentiel MITRE ATT&CK (par action simulée) :**
+  - **Injection de `backdoor.sh` :** Execution — *Command and Scripting Interpreter: Unix Shell* (`T1059.004`) / Command and Control — *Ingress Tool Transfer* (`T1105`) selon l'angle d'analyse.
+  - **Modification de `/opt/app-prod/config.env` :** Impact — *Stored Data Manipulation* (`T1565.001`).
+  - **Suppression du fichier injecté (`backdoor.sh`) :** Defense Evasion — *Indicator Removal: File Deletion* (`T1070.004`).
 
 ### Configuration Agent (`ossec.conf` sur `ubuntu-hyperv`)
 Activation de la surveillance temps réel (`realtime="yes"`) et du suivi des modifications de contenu (`report_changes="yes"`) sur le répertoire critique `/opt/app-prod` :
@@ -98,3 +103,15 @@ Activation de la journalisation `UFW` (`/var/log/ufw.log` supervisé via `<local
 2. **Détection SIEM :** corrélation de 10 événements pare-feu (`sid: 4100`) en moins de 30 secondes depuis la même IP source (`172.19.64.1`) et déclenchement de l'alerte `100100` (`level: 10`) dans **Security Events**.
 
 ![Alerte Scan de ports Wazuh](Images/Attaque3.png)
+
+
+## 6. Enseignements, réglage des alertes & pistes d'amélioration
+
+- **Ce qui a bien fonctionné :** la remontée en temps réel des modifications de fichiers (`syscheck`), la corrélation des événements `UFW` vers une règle personnalisée (`100100`) et le bannissement temporaire via `firewall-drop` sur `5763`.
+- **Tri des alertes et réduction du bruit (faux positifs) :**
+  - **Surveillance FIM (`syscheck`) :** ciblage strict sur le répertoire critique `/opt/app-prod` plutôt que sur des répertoires système ou temporaires (`/tmp`, `/var/log`) afin d'éviter le bruit lié aux écritures applicatives courantes.
+  - **Détection de scan de ports (`100100`) :** calibrage du seuil de corrélation (`frequency="10"` sur `timeframe="30"` secondes pour une même IP source) afin de distinguer un balayage de ports d'un simple paquet isolé bloqué par `UFW` (`sid: 4100`).
+- **Limites du périmètre actuel :** la supervision porte uniquement sur l'endpoint Linux (`ubuntu-hyperv`) au sein d'un réseau privé de laboratoire.
+- **Évolutions envisagées :**
+  - Ajouter une VM Windows équipée d'un agent Wazuh et de `Sysmon` afin de couvrir la télémétrie Windows (processus, registre, PowerShell).
+  - Exporter les alertes critiques vers un canal de notification externe (Slack / webhook / mail) et intégrer des règles au format Sigma.
